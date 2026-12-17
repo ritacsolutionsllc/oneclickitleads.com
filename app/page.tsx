@@ -25,17 +25,16 @@ export default function Landing() {
       {/* Hero */}
       <section className="mx-auto max-w-6xl px-6 py-24">
         <p className="text-sm uppercase tracking-widest text-emerald-700 mb-3">
-          Quality-scored lead data
+          Beauty and wellness lead intelligence
         </p>
         <h1 className="text-5xl md:text-6xl font-semibold tracking-tight leading-tight">
-          Only the leads worth buying.<br />
-          <span className="text-emerald-600">Tiered, scored, and shipped.</span>
+          Verified leads for beauty and wellness brands.<br />
+          <span className="text-emerald-600">Built for your next campaign.</span>
         </h1>
         <p className="mt-6 text-lg text-neutral-700 max-w-2xl">
-          Every lead gets a 0–100 composite score built from six weighted
-          signals — identity, ICP fit, completeness, freshness, intent, and
-          source trust. Only the tiers you approve ship automatically to
-          smartly.io, Klaviyo, Meta, or CSV.
+          Find, score, and export high-fit leads for salons, spas, med spas,
+          nail studios, barbershops, and tattoo studios. Only the quality tiers
+          you approve ship to smartly.io, Klaviyo, Meta, or CSV.
         </p>
         <div className="mt-8 flex flex-wrap gap-4">
           <Link
@@ -51,6 +50,9 @@ export default function Landing() {
             See pricing
           </a>
         </div>
+        <p className="mt-6 text-sm text-neutral-500">
+          Salons · Spas · Med spas · Nail studios · Barbershops · Tattoo studios
+        </p>
         <div className="mt-10 flex flex-wrap items-center gap-x-8 gap-y-2 text-sm text-neutral-500">
           <span>✅ Six-signal composite score</span>
           <span>✅ Tier-gated exports</span>
