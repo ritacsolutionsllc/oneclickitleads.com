@@ -25,16 +25,20 @@ export type Plan = {
   highlights: string[];
   features: {
     monthlyCleanLeads: number;          // hard cap used by export route
-    icpSegments: number | 'unlimited';  // how many ICPs they can run
+    /** ICP = Ideal Customer Profile — the type of business you're targeting.
+     *  e.g. "hair salons", "medspas", "restaurants", "real estate agents". */
+    icpSegments: number | 'unlimited';
     sources: ('places' | 'hunter' | 'apollo' | 'commonroom' | 'scrapingbee' | 'purchased')[];
     destinations: ('csv' | 'smartly' | 'meta_capi' | 'tiktok' | 'klaviyo_push')[];
-    firstPartySync: boolean;
+    firstPartySync: boolean;            // shopify + klaviyo import
     suppressionList: boolean;
     scheduledScrubs: boolean;           // pg_cron nightly
     smtpVerification: boolean;          // NeverBounce/ZeroBounce
     emailEnrichment: boolean;           // Hunter.io
-    customScrapes: boolean;             // custom city/query scraping — agency+ only
-    inventoryAccess: boolean;           // pre-scraped US beauty database
+    /** Custom city/query scraping via Google Places — any industry, any geography. Agency+ only. */
+    customScrapes: boolean;
+    /** Access to our pre-scraped shared database, updated nightly. */
+    inventoryAccess: boolean;
     support: 'community' | 'email' | 'priority' | 'dedicated';
     whitelabel: boolean;
     apiAccess: boolean;
@@ -53,12 +57,13 @@ export const PLANS: Record<PlanTier, Plan> = {
     name: 'Starter',
     priceMonthly: 49,
     priceYearlyPerMonth: 39,
-    tagline: 'Validate one ICP, prove the funnel.',
+    tagline: 'Prove your list before you scale.',
     highlights: [
-      '2,500 pre-scraped beauty leads / month',
-      '1 ICP segment',
-      'US beauty database (salons, medspas, retailers)',
-      'CSV export',
+      '2,500 verified leads / month from our pre-built database',
+      '1 ICP segment — pick your niche (salons, medspas, retailers, etc.)',
+      'Email scrubbing: syntax + MX + SMTP validation on every address',
+      'CSV export — import into any email or CRM platform',
+      'Suppression list — never re-contact existing customers or unsubs',
       'Email support',
     ],
     features: {
@@ -86,13 +91,14 @@ export const PLANS: Record<PlanTier, Plan> = {
     name: 'Growth',
     priceMonthly: 199,
     priceYearlyPerMonth: 159,
-    tagline: 'The Chella plan — multi-channel activation.',
+    tagline: 'Multi-channel activation across beauty, wellness, and retail.',
     highlights: [
-      '15,000 pre-scraped beauty leads / month',
-      '4 ICP segments',
-      'smartly.io + Meta CAPI push',
-      'Shopify + Klaviyo first-party sync',
-      'Nightly re-scrub',
+      '15,000 verified leads / month',
+      '4 ICP segments — target multiple niches simultaneously',
+      'Push to smartly.io + Meta CAPI for paid-media custom audiences',
+      'Klaviyo integration — sync leads directly into your email flows',
+      'Shopify first-party sync — suppress existing customers automatically',
+      'Nightly re-scrub — leads stay fresh as email addresses change',
       'Priority support',
     ],
     features: {
@@ -120,15 +126,15 @@ export const PLANS: Record<PlanTier, Plan> = {
     name: 'Agency',
     priceMonthly: 499,
     priceYearlyPerMonth: 399,
-    tagline: 'Run OneClickitLeads for your book of clients.',
+    tagline: 'Unlimited ICPs. Custom scraping. All destinations.',
     highlights: [
-      '60,000 scrubbed leads / month',
-      'Unlimited ICP segments',
-      'Custom scraping — any city, query, or niche',
-      'All destinations (smartly, Meta, TikTok, Klaviyo)',
-      'White-label dashboard',
-      'API access',
-      'Dedicated onboarding',
+      '60,000 verified leads / month',
+      'Unlimited ICP segments — any industry, any niche',
+      'Custom scraping — any city, any query (beauty, fitness, restaurants, real estate, …)',
+      'All destinations: CSV, smartly.io, Meta CAPI, TikTok, Klaviyo',
+      'White-label dashboard — run it as your own product for clients',
+      'REST API access for custom integrations',
+      'Dedicated onboarding + priority Slack support',
     ],
     features: {
       monthlyCleanLeads: 60_000,
@@ -156,12 +162,14 @@ export const PLANS: Record<PlanTier, Plan> = {
     priceMonthly: 0, // custom
     tagline: 'Custom volume, DPA, SSO, deployed in your VPC.',
     highlights: [
-      'Custom lead volume',
-      'Custom scraping — unlimited',
-      'SSO / SAML',
-      'DPA + BAA on request',
-      'VPC or on-prem deploy',
-      'Named CSM',
+      'Custom lead volume — no artificial caps',
+      'Unlimited ICP segments across any industry globally',
+      'Custom scraping at scale — bulk city/niche sweeps on a schedule',
+      'All destinations + custom webhook integrations',
+      'SSO / SAML authentication',
+      'DPA + BAA available on request',
+      'VPC or on-prem deploy option',
+      'Named Customer Success Manager',
     ],
     features: {
       monthlyCleanLeads: 1_000_000,
@@ -211,7 +219,7 @@ export function tierForStripePriceId(priceId: string | null | undefined): PlanTi
   for (const tier of PLAN_ORDER) {
     const envName = PLANS[tier].stripePriceEnv;
     if (!envName) continue;
-    if (process.env[envName] === priceId || process.env[`${envName}_ANNUAL`] === priceId) return tier;
+    if (process.env[envName] === priceId) return tier;
   }
   return 'starter';
 }

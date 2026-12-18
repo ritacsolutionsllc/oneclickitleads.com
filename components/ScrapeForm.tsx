@@ -4,74 +4,184 @@ import { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 
 type Client = { id: string; name: string; slug: string; plan: string };
-type Source = 'osm' | 'places' | 'harvest' | 'enrich' | 'rescrub';
+type Source = 'places' | 'harvest' | 'enrich' | 'rescrub';
 
-const SOURCES: {
-  key: Source;
-  label: string;
-  badge: string;
-  description: string;
-}[] = [
-  {
-    key: 'osm',
-    label: 'OpenStreetMap',
-    badge: 'free',
-    description:
-      'Finds beauty/salon businesses tagged in OSM by city — no API key needed. Good for long-tail SMBs that Google doesn\'t surface.',
-  },
+const SOURCES: { key: Source; label: string; description: string; envHint?: string }[] = [
   {
     key: 'places',
     label: 'Google Places',
-    badge: 'GOOGLE_PLACES_API_KEY',
-    description:
-      'Text-search Google Places and pull phone, website, and address in one round-trip. Up to 60 results per query.',
+    description: 'Search Google Places for businesses by city or query. Up to 60 results per run.',
+    envHint: 'GOOGLE_PLACES_API_KEY',
   },
   {
     key: 'harvest',
     label: 'Harvest Emails',
-    badge: 'free',
-    description:
-      'Crawl existing leads\' websites for contact emails — catches long-tail salons whose emails aren\'t in Hunter.',
+    description: "Crawl existing leads' websites for contact emails — catches long-tail businesses not in Hunter.",
+    envHint: 'INGEST_SECRET',
   },
   {
     key: 'enrich',
     label: 'Enrich via Hunter',
-    badge: 'HUNTER_API_KEY',
-    description:
-      'For leads that have a website but no email, query Hunter.io domain search and write the top verified result back.',
+    description: 'For leads with a website but no email, query Hunter.io domain search and write the top verified result back.',
+    envHint: 'HUNTER_API_KEY + INGEST_SECRET',
   },
   {
     key: 'rescrub',
     label: 'Scrub List',
-    badge: 'free',
-    description:
-      'Validate emails, deduplicate, score, and tier all pending leads — run this after harvesting to make leads exportable.',
+    description: 'Validate emails, deduplicate, score, and tier all pending leads — run after harvesting to make leads exportable.',
   },
 ];
 
-const SEGMENTS = ['salon', 'b2c_beauty', 'influencer', 'retailer'] as const;
-const OSM_SHOPS = ['beauty', 'hairdresser', 'cosmetics', 'massage', 'optician'];
+// All ICP segments
+const SEGMENTS = [
+  // Beauty & Wellness
+  { value: 'salon',              label: 'Salon (hair/nail/brow)' },
+  { value: 'b2c_beauty',         label: 'B2C Beauty brand' },
+  { value: 'medspa',             label: 'Medspa / Aesthetic clinic' },
+  { value: 'wellness',           label: 'Wellness / Spa' },
+  { value: 'fitness',            label: 'Fitness / Gym / Studio' },
+  { value: 'influencer',         label: 'Influencer / Creator' },
+  // Retail
+  { value: 'retailer',           label: 'Beauty / Cosmetics retailer' },
+  { value: 'retail',             label: 'General retail / Boutique' },
+  { value: 'ecommerce',          label: 'E-commerce / DTC brand' },
+  // Food & Hospitality
+  { value: 'restaurant',         label: 'Restaurant / Cafe / Bar' },
+  { value: 'food_truck',         label: 'Food truck / Catering' },
+  { value: 'hospitality',        label: 'Hotel / B&B / Event venue' },
+  // Professional Services
+  { value: 'real_estate',        label: 'Real estate agent / Broker' },
+  { value: 'professional_services', label: 'Professional services (law, accounting, consulting)' },
+  { value: 'marketing_agency',   label: 'Marketing / Creative agency' },
+  // Home & Auto
+  { value: 'home_services',      label: 'Home services (contractor, cleaning, landscaping)' },
+  { value: 'automotive',         label: 'Automotive (dealer, repair, detailing)' },
+  // Healthcare
+  { value: 'healthcare',         label: 'Healthcare (dentist, chiro, therapist)' },
+  { value: 'pharmacy',           label: 'Pharmacy / Supplement store' },
+  // Education
+  { value: 'education',          label: 'Education / Training / Tutoring' },
+  // Tech / SaaS
+  { value: 'tech',               label: 'Tech / SaaS / Startup' },
+  // Nonprofit
+  { value: 'nonprofit',          label: 'Nonprofit / Charity' },
+] as const;
 
-export default function ScrapeForm({ clients }: { clients: Client[] }) {
+type Segment = typeof SEGMENTS[number]['value'];
+
+// Preset groups by industry
+const PRESET_GROUPS: {
+  label: string;
+  presets: { label: string; query: string; segment: Segment }[];
+}[] = [
+  {
+    label: 'Beauty & Wellness',
+    presets: [
+      { label: 'Hair salons',      query: 'hair salon',                  segment: 'salon' },
+      { label: 'Nail salons',      query: 'nail salon',                  segment: 'salon' },
+      { label: 'Brow & lash bars', query: 'brow bar lash studio',        segment: 'salon' },
+      { label: 'Medspas',          query: 'medspa medical spa',           segment: 'medspa' },
+      { label: 'Skincare studios', query: 'skincare studio esthetician',  segment: 'salon' },
+      { label: 'Massage & spa',    query: 'massage spa wellness center',  segment: 'wellness' },
+      { label: 'Barbershops',      query: 'barbershop barber',            segment: 'salon' },
+      { label: 'Makeup artists',   query: 'makeup artist studio',         segment: 'influencer' },
+      { label: 'Tanning studios',  query: 'tanning salon spray tan',      segment: 'salon' },
+      { label: 'Tattoo shops',     query: 'tattoo shop piercing studio',  segment: 'salon' },
+    ],
+  },
+  {
+    label: 'Fitness & Health',
+    presets: [
+      { label: 'Gyms & fitness',   query: 'gym fitness center',           segment: 'fitness' },
+      { label: 'Yoga & pilates',   query: 'yoga pilates studio',          segment: 'fitness' },
+      { label: 'Personal training',query: 'personal training studio',     segment: 'fitness' },
+      { label: 'CrossFit boxes',   query: 'crossfit box functional fitness', segment: 'fitness' },
+      { label: 'Martial arts',     query: 'martial arts dojo MMA gym',    segment: 'fitness' },
+      { label: 'Dentists',         query: 'dental practice dentist',      segment: 'healthcare' },
+      { label: 'Chiropractors',    query: 'chiropractic clinic',          segment: 'healthcare' },
+      { label: 'Therapists',       query: 'therapist counseling mental health', segment: 'healthcare' },
+    ],
+  },
+  {
+    label: 'Retail & E-commerce',
+    presets: [
+      { label: 'Beauty supply',    query: 'beauty supply store',          segment: 'retailer' },
+      { label: 'Cosmetics stores', query: 'cosmetics beauty retailer',    segment: 'retailer' },
+      { label: 'Boutique clothing',query: 'boutique clothing store',      segment: 'retail' },
+      { label: 'Sporting goods',   query: 'sporting goods outdoor retail',segment: 'retail' },
+      { label: 'Jewelry stores',   query: 'jewelry store boutique',       segment: 'retail' },
+      { label: 'Gift shops',       query: 'gift shop home decor boutique',segment: 'retail' },
+    ],
+  },
+  {
+    label: 'Food & Hospitality',
+    presets: [
+      { label: 'Restaurants',      query: 'restaurant dining',            segment: 'restaurant' },
+      { label: 'Cafes & coffee',   query: 'cafe coffee shop',             segment: 'restaurant' },
+      { label: 'Bakeries',         query: 'bakery patisserie',            segment: 'restaurant' },
+      { label: 'Food trucks',      query: 'food truck catering',          segment: 'food_truck' },
+      { label: 'Bars & nightlife', query: 'bar nightclub lounge',         segment: 'restaurant' },
+      { label: 'Hotels & B&Bs',    query: 'hotel bed breakfast boutique', segment: 'hospitality' },
+      { label: 'Event venues',     query: 'event venue wedding hall',     segment: 'hospitality' },
+    ],
+  },
+  {
+    label: 'Professional Services',
+    presets: [
+      { label: 'Real estate agents', query: 'real estate agent realtor',    segment: 'real_estate' },
+      { label: 'Law firms',        query: 'law firm attorney lawyer',     segment: 'professional_services' },
+      { label: 'Accountants',      query: 'accounting firm CPA tax',      segment: 'professional_services' },
+      { label: 'Marketing agencies', query: 'marketing agency digital branding', segment: 'marketing_agency' },
+      { label: 'Insurance agents', query: 'insurance agent broker',       segment: 'professional_services' },
+      { label: 'Mortgage brokers', query: 'mortgage broker lender',       segment: 'professional_services' },
+    ],
+  },
+  {
+    label: 'Home & Auto',
+    presets: [
+      { label: 'Home contractors', query: 'home contractor remodeling construction', segment: 'home_services' },
+      { label: 'Cleaning services',query: 'cleaning service maid house',  segment: 'home_services' },
+      { label: 'Landscaping',      query: 'landscaping lawn care garden', segment: 'home_services' },
+      { label: 'HVAC & plumbing',  query: 'HVAC plumbing electrical contractor', segment: 'home_services' },
+      { label: 'Auto dealers',     query: 'auto dealer car dealership',   segment: 'automotive' },
+      { label: 'Auto repair',      query: 'auto repair mechanic shop',    segment: 'automotive' },
+      { label: 'Car detailing',    query: 'car detailing auto spa',       segment: 'automotive' },
+    ],
+  },
+  {
+    label: 'Education & Nonprofits',
+    presets: [
+      { label: 'Tutoring centers', query: 'tutoring center learning',     segment: 'education' },
+      { label: 'Dance studios',    query: 'dance studio performing arts', segment: 'education' },
+      { label: 'Music schools',    query: 'music school lessons',         segment: 'education' },
+      { label: 'Nonprofits',       query: 'nonprofit charity organization', segment: 'nonprofit' },
+    ],
+  },
+];
+
+export default function ScrapeForm({
+  clients,
+  activeSlug: activeSlugProp,
+}: {
+  clients: Client[];
+  activeSlug?: string;
+}) {
   const searchParams = useSearchParams();
-  const activeSlug = searchParams.get('client') ?? clients[0]?.slug ?? '';
+  const activeSlug = activeSlugProp ?? searchParams.get('client') ?? clients[0]?.slug ?? '';
   const activeClient = clients.find((c) => c.slug === activeSlug) ?? clients[0];
 
-  const [source, setSource] = useState<Source>('osm');
+  const [source, setSource] = useState<Source>('places');
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<Record<string, unknown> | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // OSM
-  const [shop, setShop] = useState('beauty');
-  const [city, setCity] = useState('');
-  const [region, setRegion] = useState('');
-  const [segment, setSegment] = useState<string>('salon');
-
   // Places
   const [query, setQuery] = useState('');
+  const [city, setCity] = useState('');
+  const [segment, setSegment] = useState<string>('salon');
+  const [activeGroup, setActiveGroup] = useState(0);
 
-  // Harvest
+  // Harvest / Rescrub
   const [limit, setLimit] = useState(50);
 
   // Enrich
@@ -83,17 +193,24 @@ export default function ScrapeForm({ clients }: { clients: Client[] }) {
     setError(null);
   }
 
+  function applyPreset(preset: { query: string; segment: Segment }) {
+    setQuery(preset.query);
+    setSegment(preset.segment);
+  }
+
   async function run() {
     setRunning(true);
     setResult(null);
     setError(null);
 
-    const body: Record<string, unknown> = {
-      source,
-      client_slug: activeClient?.slug ?? activeSlug,
-    };
-    if (source === 'osm') Object.assign(body, { shop, city, region, segment });
-    if (source === 'places') Object.assign(body, { query, segment });
+    const slug = activeClient?.slug ?? activeSlug;
+    const body: Record<string, unknown> = { source, client_slug: slug };
+
+    if (source === 'places') {
+      const q = city ? `${query} ${city}`.trim() : query.trim();
+      if (!q) { setError('Enter a search query or pick a preset.'); setRunning(false); return; }
+      Object.assign(body, { query: q, segment });
+    }
     if (source === 'harvest') Object.assign(body, { limit });
     if (source === 'enrich') Object.assign(body, { batch_size: batchSize });
     if (source === 'rescrub') Object.assign(body, { limit });
@@ -114,6 +231,8 @@ export default function ScrapeForm({ clients }: { clients: Client[] }) {
     }
   }
 
+  const activeSource = SOURCES.find((s) => s.key === source)!;
+
   return (
     <div className="space-y-6">
       {/* Source selector */}
@@ -128,18 +247,10 @@ export default function ScrapeForm({ clients }: { clients: Client[] }) {
                 : 'border-neutral-200 bg-white hover:border-neutral-300'
             }`}
           >
-            <div className="flex items-start justify-between gap-2">
-              <div className="font-medium text-sm">{s.label}</div>
-              <span
-                className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${
-                  s.badge === 'free'
-                    ? 'bg-emerald-100 text-emerald-800'
-                    : 'bg-amber-50 text-amber-800'
-                }`}
-              >
-                {s.badge === 'free' ? 'free' : 'key req.'}
-              </span>
-            </div>
+            <div className="font-medium text-sm">{s.label}</div>
+            {s.envHint && (
+              <div className="mt-0.5 text-xs text-amber-700 font-mono">{s.envHint}</div>
+            )}
             <p className="mt-1.5 text-xs text-neutral-500 leading-relaxed line-clamp-2">
               {s.description}
             </p>
@@ -149,64 +260,92 @@ export default function ScrapeForm({ clients }: { clients: Client[] }) {
 
       {/* Config form */}
       <div className="rounded-xl border border-neutral-200 bg-white p-6">
-        <div className="flex items-center justify-between mb-5">
-          <div>
-            <div className="font-medium">{SOURCES.find((s) => s.key === source)?.label}</div>
-            <div className="text-xs text-neutral-500 mt-0.5">
-              Target: <strong>{activeClient?.name ?? activeSlug}</strong>
-            </div>
+        <div className="mb-5">
+          <div className="font-medium">{activeSource.label}</div>
+          <div className="text-xs text-neutral-500 mt-0.5">
+            Target: <strong>{activeClient?.name ?? activeSlug}</strong>
           </div>
         </div>
 
-        <div className="grid gap-4 max-w-lg">
-          {source === 'osm' && (
+        <div className="grid gap-4 max-w-2xl">
+          {source === 'places' && (
             <>
-              <Field label="Shop type">
-                <select
-                  className={inp}
-                  value={shop}
-                  onChange={(e) => setShop(e.target.value)}
-                >
-                  {OSM_SHOPS.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
+              {/* Industry group tabs */}
+              <div>
+                <div className="text-xs font-medium text-neutral-500 uppercase tracking-wider mb-2">
+                  Industry
+                </div>
+                <div className="flex flex-wrap gap-1.5 mb-3">
+                  {PRESET_GROUPS.map((g, i) => (
+                    <button
+                      key={g.label}
+                      type="button"
+                      onClick={() => setActiveGroup(i)}
+                      className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                        activeGroup === i
+                          ? 'bg-emerald-600 text-white'
+                          : 'border border-neutral-200 bg-neutral-50 hover:border-emerald-400 hover:bg-emerald-50'
+                      }`}
+                    >
+                      {g.label}
+                    </button>
                   ))}
-                </select>
-              </Field>
+                </div>
+                {/* Category presets for active group */}
+                <div className="flex flex-wrap gap-2">
+                  {PRESET_GROUPS[activeGroup].presets.map((p) => (
+                    <button
+                      key={p.query}
+                      type="button"
+                      onClick={() => applyPreset(p)}
+                      className={`rounded-full border px-3 py-1 text-xs transition ${
+                        query === p.query
+                          ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
+                          : 'border-neutral-200 bg-white hover:border-emerald-400 hover:bg-emerald-50 hover:text-emerald-800'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
-                <Field label="City">
+                <Field label="Business type / query" hint="e.g. nail salon, medspa">
+                  <input
+                    className={inp}
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="nail salon"
+                  />
+                </Field>
+                <Field label="City" hint="e.g. Los Angeles CA">
                   <input
                     className={inp}
                     value={city}
                     onChange={(e) => setCity(e.target.value)}
-                    placeholder="Los Angeles"
-                  />
-                </Field>
-                <Field label="State / Region">
-                  <input
-                    className={inp}
-                    value={region}
-                    onChange={(e) => setRegion(e.target.value)}
-                    placeholder="CA"
+                    placeholder="Los Angeles CA"
                   />
                 </Field>
               </div>
-              <SegmentField value={segment} onChange={setSegment} />
-            </>
-          )}
 
-          {source === 'places' && (
-            <>
-              <Field label="Search query" hint="e.g. eyebrow salon Los Angeles CA">
-                <input
+              <Field label="ICP Segment — what type of business is this?">
+                <select
                   className={inp}
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="eyebrow salon Los Angeles CA"
-                />
+                  value={segment}
+                  onChange={(e) => setSegment(e.target.value)}
+                >
+                  {SEGMENTS.map((s) => (
+                    <option key={s.value} value={s.value}>{s.label}</option>
+                  ))}
+                </select>
               </Field>
-              <SegmentField value={segment} onChange={setSegment} />
+
+              {query && (
+                <p className="text-xs text-neutral-400">
+                  Will search: <em>&quot;{city ? `${query} ${city}` : query}&quot;</em> — up to 60 results
+                </p>
+              )}
             </>
           )}
 
@@ -249,8 +388,8 @@ export default function ScrapeForm({ clients }: { clients: Client[] }) {
                 />
               </Field>
               <p className="text-xs text-neutral-500 leading-relaxed">
-                Picks up leads that have an email but are still marked <em>pending</em> — validates emails, removes
-                duplicates, scores each lead, and assigns an export tier so they appear in CSV exports.
+                Picks up leads that have an email but are still marked <em>pending</em> — validates,
+                deduplicates, scores, and assigns an export tier so they appear in CSV exports.
               </p>
             </>
           )}
@@ -266,7 +405,7 @@ export default function ScrapeForm({ clients }: { clients: Client[] }) {
                 Running…
               </span>
             ) : (
-              `Run ${SOURCES.find((s) => s.key === source)?.label}`
+              `Run ${activeSource.label}`
             )}
           </button>
         </div>
@@ -277,19 +416,21 @@ export default function ScrapeForm({ clients }: { clients: Client[] }) {
         <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-5">
           <div className="font-medium text-emerald-900 mb-3">Complete</div>
           <div className="grid sm:grid-cols-3 gap-3 mb-4">
-            {(['inserted', 'skipped', 'errors', 'processed', 'clean', 'rejected'] as const).map((k) =>
-              result[k] != null ? (
+            {(
+              ['fetched', 'ingested', 'inserted', 'clean', 'enriched', 'updated', 'processed', 'checked', 'skipped', 'rejected'] as const
+            ).map((k) =>
+              (result as Record<string, unknown>)[k] != null ? (
                 <div key={k} className="rounded-lg bg-white border border-emerald-200 p-3 text-center">
-                  <div className="text-2xl font-semibold text-emerald-800">{String(result[k])}</div>
+                  <div className="text-2xl font-semibold text-emerald-800">
+                    {String((result as Record<string, unknown>)[k])}
+                  </div>
                   <div className="text-xs text-neutral-500 capitalize mt-0.5">{k}</div>
                 </div>
               ) : null,
             )}
           </div>
           <details className="text-xs">
-            <summary className="cursor-pointer text-emerald-700 hover:underline">
-              Raw response
-            </summary>
+            <summary className="cursor-pointer text-emerald-700 hover:underline">Raw response</summary>
             <pre className="mt-2 overflow-auto rounded bg-white border border-emerald-200 p-3 text-neutral-700">
               {JSON.stringify(result, null, 2)}
             </pre>
@@ -326,25 +467,5 @@ function Field({
       </label>
       {children}
     </div>
-  );
-}
-
-function SegmentField({
-  value,
-  onChange,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-}) {
-  return (
-    <Field label="ICP Segment">
-      <select className={inp} value={value} onChange={(e) => onChange(e.target.value)}>
-        {SEGMENTS.map((s) => (
-          <option key={s} value={s}>
-            {s}
-          </option>
-        ))}
-      </select>
-    </Field>
   );
 }
